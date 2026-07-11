@@ -28,47 +28,6 @@ def load_model():
 model = load_model()
 
 # --------------------------------------------------
-# OPTIONAL: AI CLIENT (Gemini - free tier, only initialized if a key is present)
-# --------------------------------------------------
-def get_ai_client():
-    """
-    Reads the free Gemini API key from Streamlit secrets so it is never
-    hardcoded in the source file. Get a free key at https://aistudio.google.com/apikey
-    and add it to .streamlit/secrets.toml locally:
-
-        GEMINI_API_KEY = "AIzaSy..."
-
-    Or, on Streamlit Community Cloud: App settings -> Secrets.
-    """
-    try:
-        api_key = st.secrets.get("GEMINI_API_KEY", None)
-    except Exception:
-        # Raised when no secrets.toml exists at all - treat as "no key configured"
-        api_key = None
-    if not api_key:
-        return None
-    try:
-        import google.generativeai as genai
-        genai.configure(api_key=api_key)
-        return genai.GenerativeModel("gemini-2.0-flash")
-    except ImportError:
-        return None
-
-def get_ai_explanation(insight_dict, probability, prediction):
-    model_client = get_ai_client()
-    if model_client is None:
-        return None
-    try:
-        prompt = f"""A loan applicant has this profile: {insight_dict}.
-Model predicted probability of approval: {probability:.2f} (prediction = {"Approved" if prediction == 1 else "Rejected"}).
-In 3 short bullet points, explain the likely reasons behind this result and give one actionable tip
-to improve approval odds. Keep it concise and friendly."""
-        response = model_client.generate_content(prompt)
-        return response.text
-    except Exception as e:
-        return f"(AI explanation unavailable: {e})"
-
-# --------------------------------------------------
 # HELPERS
 # --------------------------------------------------
 def cibil_category(score):
@@ -430,15 +389,6 @@ with st.sidebar:
     if model is None:
         st.warning("⚠️ loan_model.pkl not found. Place it next to app.py to enable predictions.")
 
-    ai_enabled = get_ai_client() is not None
-    st.markdown(
-        f"""<div class="side-card">
-        <div style="font-weight:800; color:#4338ca; margin-bottom:6px;">🔑 AI Explanations</div>
-        <div style="font-size:14px; color:#475569;">{"✅ Enabled via API key" if ai_enabled else "➕ Add GEMINI_API_KEY to .streamlit/secrets.toml to enable"}</div>
-        </div>""",
-        unsafe_allow_html=True
-    )
-
 # --------------------------------------------------
 # HERO
 # --------------------------------------------------
@@ -496,7 +446,6 @@ with tab_dashboard:
                 loan_amount = st.number_input("Loan Amount (₹ in thousands)", min_value=1, value=150, step=10)
                 cibil_score = st.slider("CIBIL Score", 300, 900, 720)
 
-            want_ai_explanation = st.checkbox("Include AI-generated explanation", value=False, disabled=not ai_enabled)
             predict_btn = st.form_submit_button("🚀 Predict Loan Approval")
 
         st.markdown('</div>', unsafe_allow_html=True)
@@ -680,13 +629,6 @@ with tab_dashboard:
                 mime="text/csv",
                 use_container_width=True
             )
-
-            if want_ai_explanation and ai_enabled:
-                with st.spinner("Generating AI explanation..."):
-                    explanation = get_ai_explanation(insight_dict, probability, prediction)
-                if explanation:
-                    with st.expander("🤖 AI Explanation", expanded=True):
-                        st.markdown(explanation)
         else:
             st.markdown("""
             <div class="result-box">
