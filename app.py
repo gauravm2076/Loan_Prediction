@@ -3,6 +3,7 @@ import pandas as pd
 import numpy as np
 import joblib
 import plotly.graph_objects as go
+import sqlite3
 
 # --------------------------------------------------
 # PAGE CONFIG
@@ -26,6 +27,34 @@ def load_model():
         return None
 
 model = load_model()
+# --------------------------------------------------
+# DATABASE
+# --------------------------------------------------
+conn = sqlite3.connect("loan.db", check_same_thread=False)
+cursor = conn.cursor()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS loan_history(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    time TEXT,
+    gender TEXT,
+    married TEXT,
+    dependents TEXT,
+    education TEXT,
+    self_employed TEXT,
+    applicant_income REAL,
+    coapplicant_income REAL,
+    loan_amount REAL,
+    loan_term INTEGER,
+    credit_history INTEGER,
+    property_area TEXT,
+    cibil_score INTEGER,
+    probability REAL,
+    prediction TEXT
+)
+""")
+
+conn.commit()
 
 # --------------------------------------------------
 # HELPERS
@@ -123,6 +152,62 @@ def build_recommendations(credit_history, cibil_score, loan_amount, total_income
     if not recommendations:
         recommendations.append(("✅", "Maintain Current Financial Profile", "Your entered profile looks financially strong for this loan amount.", "High"))
     return recommendations
+
+def save_prediction(
+    gender,
+    married,
+    dependents,
+    education,
+    self_employed,
+    applicant_income,
+    coapplicant_income,
+    loan_amount,
+    loan_term,
+    credit_history,
+    property_area,
+    cibil_score,
+    probability,
+    prediction
+):
+
+    cursor.execute("""
+    INSERT INTO loan_history(
+        time,
+        gender,
+        married,
+        dependents,
+        education,
+        self_employed,
+        applicant_income,
+        coapplicant_income,
+        loan_amount,
+        loan_term,
+        credit_history,
+        property_area,
+        cibil_score,
+        probability,
+        prediction
+    )
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    """,(
+        str(pd.Timestamp.now()),
+        gender,
+        married,
+        dependents,
+        education,
+        self_employed,
+        applicant_income,
+        coapplicant_income,
+        loan_amount,
+        loan_term,
+        credit_history,
+        property_area,
+        cibil_score,
+        probability,
+        prediction
+    ))
+
+    conn.commit()
 
 def make_gauge(pct, is_approved):
     color = "#16a34a" if is_approved else "#dc2626"
@@ -406,8 +491,8 @@ st.markdown("""
 # --------------------------------------------------
 # REAL NAVIGATION (functional tabs, not decorative divs)
 # --------------------------------------------------
-tab_dashboard, tab_history, tab_analytics, tab_about = st.tabs(
-    ["🏠 Dashboard", "🕘 History", "📊 Analytics", "ℹ️ About Model"]
+tab_dashboard, tab_history, tab_database, tab_analytics, tab_about = st.tabs(
+    ["🏠 Dashboard", "🕘 History", "💾 Database", "📊 Analytics", "ℹ️ About Model"]
 )
 
 # ==================================================
@@ -514,6 +599,23 @@ with tab_dashboard:
                     probability = float(model.predict_proba(input_df)[0][1])
                 else:
                     probability = float(prediction)
+
+                save_prediction(
+    gender,
+    married,
+    dependents,
+    education,
+    self_employed,
+    applicant_income,
+    coapplicant_income,
+    loan_amount,
+    loan_term,
+    credit_history,
+    property_area,
+    cibil_score,
+    probability,
+    "Approved" if prediction == 1 else "Rejected"
+)
 
                 recommendations = build_recommendations(
                     credit_history, cibil_score, loan_amount, total_income,
@@ -696,6 +798,26 @@ with tab_history:
                 st.session_state.history = []
                 st.rerun()
 
+    st.markdown('</div>', unsafe_allow_html=True)
+
+
+# ==================================================
+# TAB 3: DATABASE
+# ==================================================
+with tab_database:
+    st.markdown('<div class="white-card">', unsafe_allow_html=True)
+    st.markdown('<div class="section-title">💾 Saved Loan Applications</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-line"></div>', unsafe_allow_html=True)
+    df = pd.read_sql_query("SELECT * FROM loan_history ORDER BY id DESC", conn)
+    if df.empty:
+        st.info("No records found.")
+    else:
+        st.dataframe(df, use_container_width=True)
+        st.download_button("⬇ Download Database",df.to_csv(index=False).encode(),"loan_database.csv","text/csv")
+    if st.button("🗑 Delete All Records"):
+        cursor.execute("DELETE FROM loan_history")
+        conn.commit()
+        st.rerun()
     st.markdown('</div>', unsafe_allow_html=True)
 
 # ==================================================
